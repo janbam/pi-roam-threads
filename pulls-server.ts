@@ -162,7 +162,7 @@ async function readPull(env: ExecutionEnv, url: string, context: Context): Promi
 	const ran = await env.exec(
 		["gh", "pr", "view", url, "--json", "title,state,isDraft"],
 		{
-			timeout: 15_000,
+			timeout: 15, // seconds
 			env: { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
 			onOutput: (text, _context, info) => {
 				if (info.stream !== "stderr") out += text;
