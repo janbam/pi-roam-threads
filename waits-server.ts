@@ -14,7 +14,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { SessionWaits, WaitEnded } from "./contract.ts";
 import { threadsPlugin } from "./plugin.ts";
-import { admitPresent } from "./pulls-server.ts";
+import { admitPresent, onlyOwnWorker } from "./pulls-server.ts";
 
 /** Every session's last finished wait. It checks no caller: `SessionWaits` does. */
 export const WaitStore = threadsPlugin.local("wait-store", {
@@ -53,11 +53,12 @@ export function serveWaits(host: FacetHost<PiRoamPrincipal>): void {
 	});
 	host.serve(
 		SessionWaits,
-		({ session }, _principal, _admitted, self) => {
+		({ session }, principal, _admitted, self) => {
 			const store = self.get(WaitStore, {});
 			return {
 				ended: self.list("ended", [[store.waits.ofSession, { session }]]).value,
 				over: async (_args, ctx) => {
+					onlyOwnWorker(session, principal);
 					await store.over({ session }, ctx);
 					return null;
 				},

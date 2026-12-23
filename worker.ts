@@ -16,7 +16,7 @@ import { HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worke
 import { SessionPulls, SessionWaits } from "./contract.ts";
 import { threadsPlugin } from "./plugin.ts";
 import { pullsNamed, pullsRun } from "./pulls.ts";
-import { waitIsOver } from "./waits.ts";
+import { waitOverAt } from "./waits.ts";
 
 const SHELLS: ReadonlySet<string> = new Set(["bash", "powershell"]);
 
@@ -35,6 +35,8 @@ export default defineFacet((host) => {
 			const args = { urls: urls.slice(0, 50), machine: location.machine, changed };
 			await chord(async (ctx) => (await ctx.get(SessionPulls, { session })).found(args, ctx), context);
 		};
+		/** The wait last told: a request sent again after a failure has it too, and must not end a newer snooze. */
+		let told: number | undefined;
 		part.contribute(HarnessPlugins, [
 			defineExtension({
 				name: threadsPlugin.id("session"),
@@ -49,8 +51,11 @@ export default defineFacet((host) => {
 					}),
 					hook(GenerationTask, {
 						beforeRequest: async ({ messages }, api, context) => {
-							if (waitIsOver(messages))
+							const over = waitOverAt(messages);
+							if (over !== undefined && over !== told) {
 								await chord(async (ctx) => (await ctx.get(SessionWaits, { session })).over({}, ctx), context);
+								told = over;
+							}
 							const last = messages.at(-1);
 							if (last?.role === "user")
 								await tell(

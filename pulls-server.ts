@@ -11,12 +11,14 @@ import {
 	epochNow,
 	eq,
 	type FacetHost,
+	forbidden,
 	int,
 	method,
 	obj,
 	type PiRoamPrincipal,
 	queries,
 	query,
+	reportError,
 	SessionId,
 	type Static,
 	str,
@@ -129,13 +131,14 @@ export function servePulls(host: FacetHost<PiRoamPrincipal>): void {
 	});
 	host.serve(
 		SessionPulls,
-		({ session }, _principal, _admitted, self) => {
+		({ session }, principal, _admitted, self) => {
 			const store = self.get(PullStore, {});
 			const things = self.get(Things, {});
 			const keep = self.registry(MachineConnections);
 			return {
 				pulls: self.list("pulls", [[store.pulls.ofSession, { session }]]).value,
 				found: async ({ urls, machine, changed }, ctx) => {
+					onlyOwnWorker(session, principal);
 					// The addresses are the caller's text: only whole GitHub ones are kept, and later given to `gh`.
 					const known = urls.flatMap((url) => pullsNamed(url));
 					if (known.length > 0) await store.add({ session, urls: known, machine }, ctx);
@@ -144,9 +147,15 @@ export function servePulls(host: FacetHost<PiRoamPrincipal>): void {
 				},
 				refresh: async (_args, ctx) => {
 					for (const { url, machine } of await store.claim({ session }, ctx)) {
-						const on = await reachMachine(things, keep.value, session, machine, ctx);
-						const read = on === undefined ? undefined : await readPull(on.env, url, ctx);
-						if (read !== undefined) await store.store({ session, url, read }, ctx);
+						// All of them were claimed: one that can't be read must not keep the others from being read.
+						try {
+							const on = await reachMachine(things, keep.value, session, machine, ctx);
+							const read = on === undefined ? undefined : await readPull(on.env, url, ctx);
+							if (read !== undefined) await store.store({ session, url, read }, ctx);
+						} catch (error) {
+							ctx.abortSignal?.throwIfAborted();
+							reportError(`threads: ${url} could not be read`, error, ctx);
+						}
 					}
 					return null;
 				},
@@ -185,6 +194,15 @@ export function readOf(out: string): Static<typeof Read> | undefined {
 
 const NOT_HERE: Admission<never> = deny("threads: not present in this session", messages.message("notPresent"));
 const PRESENT: Admission<Record<string, never>> = allow({});
+
+/**
+ * Refuses everyone but `session`'s own worker. What it tells the server makes `gh` read a pull request with the
+ * machine's sign-in, or ends people's snoozes: not for everyone who may see the session.
+ */
+export function onlyOwnWorker(session: SessionId, principal: PiRoamPrincipal): void {
+	if (principal.kind !== "worker" || principal.session !== session)
+		throw forbidden("threads: a session's own worker only");
+}
 
 /** Anyone present in the session: its own agents, which find the pull requests, and the people who see it. */
 export function admitPresent(

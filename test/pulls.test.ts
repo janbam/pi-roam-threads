@@ -34,6 +34,11 @@ it("takes each link in a message once, without what follows the number", () => {
 	assert.deepEqual(pullsNamed(`babysit ${A}/files and ${B}#issuecomment-1, then ${A}.`), [A, B]);
 });
 
+it("takes no number a pull request can't have", () => {
+	const at = "https://github.com/acme/billing/pull/";
+	assert.deepEqual(pullsNamed(`${at}0 ${at}99999999999999999 ${B}`), [B]);
+});
+
 it("never asks about a merged pull request again", () => {
 	const syncedAt = 1000 as EpochMs;
 	assert.equal(dueAt({ state: "merged", syncedAt }), Number.POSITIVE_INFINITY);

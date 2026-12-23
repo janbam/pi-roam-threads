@@ -158,7 +158,9 @@ function useReturns(rows: readonly Row[], waiting: Waiting, now: number): void {
 		if (marks === undefined) return;
 		for (const row of rows) {
 			const at = returnedAt(row, waiting.get(row.row), now);
-			const key = `${row.row} ${filingOf(row).until}`;
+			// When it was filed too: a later snooze may end at the same time (Indefinitely, twice).
+			const { at: filedAt, until } = filingOf(row);
+			const key = `${row.row} ${filedAt} ${until}`;
 			if (at === undefined || asked.current.has(key)) continue;
 			asked.current.add(key);
 			void overlap((ctx) => giveBack((args, each) => marks.plain.set(args, each), row.row, at, ctx));

@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { Filed, FiledAt, SnoozedUntil } from "../contract.ts";
 import { type SessionFacts, wokenAt } from "../grouping.ts";
-import { waitIsOver } from "../waits.ts";
+import { waitOverAt } from "../waits.ts";
 
 const sender = (attributes: string, words = "Go on") => ({
 	role: "user",
+	timestamp: 7,
 	content: [
 		{ type: "text", text: `<sender ${attributes}/>` },
 		{ type: "text", text: words },
@@ -18,12 +19,12 @@ const ANSWER = { role: "assistant", content: [{ type: "text", text: "Done." }] }
 it("knows a finished wait by its input's sender, until the agent answers", () => {
 	const person = sender('kind="person" person="p1" name="Dan"', String(OVER.content[0]?.text));
 	const schedule = sender('kind="plugin" plugin="dbachelder.automation" name="Schedule: Wait over: x"');
-	assert.equal(waitIsOver([ANSWER, OVER]), true);
-	assert.equal(waitIsOver([ANSWER, OVER, person]), true);
-	assert.equal(waitIsOver([OVER, ANSWER]), false);
-	assert.equal(waitIsOver([ANSWER, person]), false);
-	assert.equal(waitIsOver([ANSWER, schedule]), false);
-	assert.equal(waitIsOver([]), false);
+	assert.equal(waitOverAt([ANSWER, OVER]), 7);
+	assert.equal(waitOverAt([ANSWER, OVER, person]), 7);
+	assert.equal(waitOverAt([OVER, ANSWER]), undefined);
+	assert.equal(waitOverAt([ANSWER, person]), undefined);
+	assert.equal(waitOverAt([ANSWER, schedule]), undefined);
+	assert.equal(waitOverAt([]), undefined);
 });
 
 it("ends a snooze by a wait that was over after it began, and none still being written", () => {

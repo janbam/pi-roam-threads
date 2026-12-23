@@ -2,7 +2,8 @@
 // state is worth asking GitHub for again. Plain functions: the worker finds, the page and the server refresh.
 import type { Pull } from "./contract.ts";
 
-const URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\b/g;
+/** Its number has at most nine digits: a longer one is no pull request's, and the store refuses it. */
+const URL = /https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,8})\b/g;
 const URL_LINE = /^\s*(https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+)\s*$/gm;
 
 /** Where a shell starts a command, past `NAME=value` and the usual wrappers (T3 Code's rule). */

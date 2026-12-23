@@ -1,3 +1,17 @@
+## [Unreleased]
+
+### Fixed
+
+- A second snooze to the same time ("Indefinitely", twice) is stored as a return too when the session wakes.
+- A pull request that can't be read no longer keeps the session's others from being read.
+- `gh pr view` gets 15 seconds, not 15000.
+- A wait ends a snooze once, not again when the agent's request is retried.
+- A link with a number no pull request has is left out.
+
+### Security
+
+- Only the session's own worker may add pull requests and say that a wait is over, not everyone who sees the session.
+
 ## [0.6.0]
 
 ### Added

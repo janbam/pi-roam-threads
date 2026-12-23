@@ -209,6 +209,25 @@ it("wakes a snoozed session that asks something, and stores its return once", as
 	assert.equal(marksSet()[2]?.value, 0);
 });
 
+it("stores a second snooze's return too when both would have ended at the same time", async () => {
+	await threadsWith([]);
+	const file = (filed: string, at: number, until: number) => {
+		page.behavior.setMark(asleep, Filed.name, filed);
+		page.behavior.setMark(asleep, FiledAt.name, at);
+		page.behavior.setMark(asleep, SnoozedUntil.name, until);
+	};
+	page.behavior.setFacts(asleep, { attention: "failed", touchedAt: (SNOOZED_AT + 1) as EpochMs });
+	await waitFor(() => assert.equal(marksSet().length, 3));
+	// The stand-in only logs the page's writes, so the stored return and the person's next snooze are set here.
+	file("returned", SNOOZED_AT + 2, 0);
+	page.behavior.setFacts(asleep, { attention: "none", touchedAt: (SNOOZED_AT + 1) as EpochMs });
+	file("snoozed", SNOOZED_AT + 10, INDEFINITE);
+	await waitFor(() => assert.ok(document.querySelector('[data-threads-group="snoozed"]') !== null));
+	page.behavior.setFacts(asleep, { attention: "failed", touchedAt: (SNOOZED_AT + 11) as EpochMs });
+	await waitFor(() => assert.equal(marksSet().length, 6));
+	assert.deepEqual([marksSet()[3]?.row, marksSet()[3]?.value], [asleep, "returned"]);
+});
+
 it("wakes a snoozed session whose agent's wait is over, standing where that was", async () => {
 	await threadsWith([waitedUntil(SNOOZED_AT + 1)]);
 	await waitFor(() => assert.equal(marksSet().length, 3));
