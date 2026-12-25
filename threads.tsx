@@ -1,6 +1,6 @@
-// The Threads tab's groups: Pinned and the Inbox at the top, the rest at the bottom. All are read while folded too, for
-// the counts on their headers; a list has no count of its own, so one with pages left shows how many it has read, and
-// a +.
+// The Threads tab's groups: Working, Pinned and the Inbox at the top, the rest at the bottom. All are read while folded
+// too, for the counts on their headers; a list has no count of its own, so one with pages left shows how many it has
+// read, and a +.
 import { Button, SideNavigation, Text } from "@earendil-works/elanor-react";
 import {
 	type ArchivedRow,
@@ -103,6 +103,12 @@ export function Threads({ model }: { readonly model: RailModel }) {
 				<WaitOver key={row.row} row={row} />
 			))}
 			<div className={styles.groups} data-coding-pinned={root}>
+				{/* Running work stands above everything, so what the agents are at is seen without scrolling. */}
+				{groups.working.length === 0 ? null : (
+					<Fold count={groups.working.length} group="working" more={moreOf(working)} root={root}>
+						<Rows {...shared} rows={groups.working} />
+					</Fold>
+				)}
 				{groups.pinned.length === 0 ? null : (
 					<Fold count={groups.pinned.length} group="pinned" more={moreOf(pinned)} root={root}>
 						<Rows {...shared} rows={groups.pinned} />
@@ -116,11 +122,6 @@ export function Threads({ model }: { readonly model: RailModel }) {
 					{moreInbox === undefined ? null : <MoreButton more={moreInbox} />}
 				</section>
 				<div className={`${styles.groups} ${styles.bottom}`}>
-					{groups.working.length === 0 ? null : (
-						<Fold count={groups.working.length} group="working" more={moreOf(working)} root={root}>
-							<Rows {...shared} rows={groups.working} />
-						</Fold>
-					)}
 					{groups.snoozed.length === 0 ? null : (
 						<Fold count={groups.snoozed.length} group="snoozed" more={moreOf(snoozed)} root={root}>
 							<Rows {...shared} rows={groups.snoozed} />

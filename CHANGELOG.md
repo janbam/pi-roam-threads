@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Changed
+
+- Working stands at the top of the sidebar, above Pinned and the Inbox.
+
 ### Fixed
 
 - A second snooze to the same time ("Indefinitely", twice) is stored as a return too when the session wakes.

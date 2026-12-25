@@ -26,14 +26,14 @@ work on.
 
 | Group | What is in it |
 | --- | --- |
+| Working | Sessions with a run going. |
 | Pinned | Sessions you pinned; the same pins as the project tree's. Shown while there are any. |
 | Inbox | Everything waiting for you: finished, failed, or asking you something. It has no header and is always open. |
-| Working | Sessions with a run going. |
 | Snoozed | Sessions put away until a time, or until you wake them. |
 | Settled | Sessions you are done with. |
 | Archived | Archived sessions, with Restore. |
 
-Pinned and the Inbox are at the top of the sidebar, the other groups at its bottom. Each group but the Inbox folds.
+Working, Pinned and the Inbox are at the top of the sidebar, the other groups at its bottom. Each group but the Inbox folds.
 
 A header's number counts the sessions read so far. With a plus (`50+`) there are more: **More**, below the open group's
 rows, reads the next ones.

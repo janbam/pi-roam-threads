@@ -32,7 +32,7 @@
 	padding-block-end: var(--semantic-dimension-space-gap-small);
 }
 
-/* The Inbox has no header to end Pinned. */
+/* The Inbox has no header to end Working or Pinned. */
 .groups:not(:empty) + .places {
 	margin-block-start: var(--rail-group-gap);
 }

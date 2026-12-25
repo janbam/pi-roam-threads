@@ -174,7 +174,7 @@ it("moves a working session that asks something to the Inbox, and leaves the sno
 	assert.ok(document.querySelector('[data-threads-group="snoozed"]') !== null);
 });
 
-it("shows the Inbox without a fold, and the groups from Working on together under theirs", async () => {
+it("shows the Inbox without a fold, and Working above it and the other groups below", async () => {
 	await threadsWith([]);
 	await waitFor(() => assert.deepEqual(namesIn("working"), ["Busy", "In a project"]));
 	const folds = [...document.querySelectorAll("[data-threads-group]:has(> [aria-expanded])")];
@@ -182,10 +182,12 @@ it("shows the Inbox without a fold, and the groups from Working on together unde
 		folds.map((group) => group.getAttribute("data-threads-group")),
 		["working", "snoozed", "settled", "archived"],
 	);
-	assert.equal(new Set(folds.map((group) => group.parentElement)).size, 1);
+	const [working, ...bottom] = folds;
+	assert.equal(new Set(bottom.map((group) => group.parentElement)).size, 1);
 	const inbox = document.querySelector('[data-threads-group="inbox"]');
 	assert.equal(inbox?.getAttribute("aria-label"), "Inbox");
-	assert.notEqual(inbox?.parentElement, folds[0]?.parentElement);
+	assert.ok(working.compareDocumentPosition(inbox as Element) & Node.DOCUMENT_POSITION_FOLLOWING);
+	assert.notEqual(inbox?.parentElement, bottom[0]?.parentElement);
 });
 
 it("counts the settled sessions while their group is folded", async () => {
