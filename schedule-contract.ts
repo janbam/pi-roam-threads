@@ -21,7 +21,8 @@ import {
 	str,
 	WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
+import { ConversationKey, ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { LocationChoice } from "@earendil-works/pi-roam/v1/sessions";
 
 const schedulePlugin = plugin("janbam.schedule");
 
@@ -88,6 +89,8 @@ export const ScheduleItem = obj({
 	lastRunAt: EpochMs,
 	pendingNextTurn: bool(),
 	sessionNameTemplate: str(),
+	model: nullable(ModelChoice),
+	location: nullable(LocationChoice),
 });
 export type ScheduleItem = Static<typeof ScheduleItem>;
 
@@ -127,6 +130,7 @@ export const WakeupSummaryRow = obj({
 	nextKind: nullable(ScheduleKind),
 	nextSpec: str(),
 	lastWakeSnoozeAt: EpochMs,
+	lastFiredAt: EpochMs,
 });
 export type WakeupSummaryRow = Static<typeof WakeupSummaryRow>;
 
@@ -158,6 +162,8 @@ const CreateWorkspaceJobArgs = obj({
 	prompt: str({ min: 1, max: 32_000 }),
 	label: opt(str({ max: 120 })),
 	sessionNameTemplate: opt(str({ max: 160 })),
+	model: opt(nullable(ModelChoice)),
+	location: opt(nullable(LocationChoice)),
 	maxRuns: opt(int({ min: 1, max: 1_000_000 })),
 	until: opt(str({ max: 120 })),
 	jitter: opt(str({ max: 80 })),
@@ -165,6 +171,7 @@ const CreateWorkspaceJobArgs = obj({
 
 const UpdateScheduleArgs = obj({
 	id: str({ min: 1, max: 120 }),
+	workspace: opt(WorkspaceId),
 	in: opt(str({ max: 120 })),
 	at: opt(str({ max: 120 })),
 	every: opt(str({ max: 120 })),
@@ -173,7 +180,9 @@ const UpdateScheduleArgs = obj({
 	prompt: opt(str({ min: 1, max: 32_000 })),
 	label: opt(str({ max: 120 })),
 	sessionNameTemplate: opt(str({ max: 160 })),
-	maxRuns: opt(int({ min: 1, max: 1_000_000 })),
+	model: opt(nullable(ModelChoice)),
+	location: opt(nullable(LocationChoice)),
+	maxRuns: opt(int({ min: 0, max: 1_000_000 })),
 	until: opt(str({ max: 120 })),
 	jitter: opt(str({ max: 80 })),
 	deliverAs: opt(DeliveryMode),
@@ -210,7 +219,7 @@ const BatchResult = obj({
 
 /** Per-session schedules remote served by `janbam.schedule`. */
 export const SessionSchedules = schedulePlugin.remote("session-schedules", {
-	version: 1,
+	version: 2,
 	params: { session: SessionId },
 	hostAddress: () => Server(),
 	admission: obj({}),
@@ -236,7 +245,7 @@ export const SessionSchedules = schedulePlugin.remote("session-schedules", {
 
 /** Pi-wide live wakeup summary served by `janbam.schedule`. */
 export const ActiveWakeups = schedulePlugin.remote("active-wakeups", {
-	version: 1,
+	version: 2,
 	params: {},
 	hostAddress: () => Server(),
 	admission: obj({}),

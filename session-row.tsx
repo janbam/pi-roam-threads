@@ -27,7 +27,7 @@ import { ClockIcon, LaptopIcon, ServerIcon } from "./icons.tsx";
 import { leadingEmoji } from "./leading-emoji.ts";
 import { heldMarks } from "./marks-held.ts";
 import { messages } from "./messages.ts";
-import { endOf, wakeLabel } from "./presets.ts";
+import { endOf, isUntilWakeup, wakeLabel } from "./presets.ts";
 import { hue, initials } from "./project-badge.ts";
 import { PullLinks } from "./pull-links.tsx";
 import { railRowOf } from "./rail-rows.ts";
@@ -87,7 +87,14 @@ export const SessionRow = memo(function SessionRow({
 					<RailRowView model={model} row={railRow} />
 				</div>
 				<span className={styles.status}>
-					<Status asks={asks} group={group} row={row} />
+					<Status
+						asks={asks}
+						group={group}
+						nextWakeupAt={nextWakeupAt}
+						row={row}
+						wakeup={wakeup}
+						wakeupsPaused={wakeupsPaused}
+					/>
 				</span>
 				<span className={styles.quick}>
 					<Quick busy={action.pending} group={group} nextWakeupAt={nextWakeupAt} row={row} run={run} />
@@ -104,10 +111,50 @@ export const SessionRow = memo(function SessionRow({
 });
 
 /** What the session is at, or how long ago it last was at something. */
-function Status({ row, group, asks }: { readonly row: Row; readonly group: Group; readonly asks: boolean }) {
+function Status({
+	row,
+	group,
+	asks,
+	wakeup,
+	nextWakeupAt,
+	wakeupsPaused,
+}: {
+	readonly row: Row;
+	readonly group: Group;
+	readonly asks: boolean;
+	readonly wakeup?: WakeupSummaryRow | undefined;
+	readonly nextWakeupAt?: number | undefined;
+	readonly wakeupsPaused?: boolean;
+}) {
 	const { t } = useMessages(messages);
 	if (group === "snoozed") {
-		const at = wakeLabel(filingOf(row).until, Date.now(), language());
+		const filing = filingOf(row);
+		if (filing.wakeOnWakeup) {
+			const lang = language();
+			if (nextWakeupAt !== undefined) {
+				const at = wakeLabel(nextWakeupAt, Date.now(), lang);
+				return (
+					<span className={styles.word} title={at === undefined ? t("untilNextWakeup") : t("wakesAt", at)}>
+						<ClockIcon />
+						{at}
+					</span>
+				);
+			}
+			const globallyPaused = wakeupsPaused && (wakeup?.activeCount ?? 0) > 0;
+			const paused = globallyPaused || (wakeup?.pausedCount ?? 0) > 0;
+			const title = globallyPaused
+				? t("wakeupGlobalPaused")
+				: paused
+					? t("wakeupPaused", wakeup?.pausedCount ?? 1)
+					: t("wakesNever");
+			return (
+				<span className={styles.word} title={title}>
+					<ClockIcon />
+					{paused ? t("wakeupPausedShort") : undefined}
+				</span>
+			);
+		}
+		const at = wakeLabel(filing.until, Date.now(), language());
 		return (
 			<span className={styles.word} title={at === undefined ? t("wakesNever") : t("wakesAt", at)}>
 				<ClockIcon />
@@ -167,7 +214,13 @@ function Quick({ row, group, busy, nextWakeupAt, run }: QuickProps) {
 				disabled={busy}
 				hierarchy="tertiary"
 				iconStart={<InboxIcon />}
-				onClick={() => run((ctx) => giveBack(heldMarks(), session, Date.now(), ctx))}
+				onClick={() =>
+					run((ctx) =>
+						giveBack(heldMarks(), session, Date.now(), ctx, {
+							clearWakeOnWakeup: filingOf(row).wakeOnWakeup,
+						}),
+					)
+				}
 			>
 				{t(group === "snoozed" ? "wake" : "unsettle")}
 			</Button>
@@ -176,7 +229,9 @@ function Quick({ row, group, busy, nextWakeupAt, run }: QuickProps) {
 		<>
 			<SnoozeMenu
 				busy={busy}
-				choose={(time) => run((ctx) => snooze(heldMarks(), session, failed, endOf(time, Date.now()), ctx))}
+				choose={(time) =>
+					run((ctx) => snooze(heldMarks(), session, failed, endOf(time, Date.now()), ctx, isUntilWakeup(time)))
+				}
 				className={styles.button}
 				custom={() => askAfterMenu({ session, name: row.name, failed, custom: true })}
 				name={row.name}

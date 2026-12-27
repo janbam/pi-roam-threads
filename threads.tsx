@@ -29,7 +29,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import type { RailModel } from "@earendil-works/pi-roam/v1/web/coding";
 import { TimeAgo } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useEffect, useId, useRef } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef } from "react";
 import {
 	PinnedSessions,
 	ReturnedSessions,
@@ -40,14 +40,24 @@ import {
 	WorkingSessions,
 } from "./contract.ts";
 import { giveBack } from "./filing.ts";
-import { filingOf, type Group, grouped, groupOf, nextWake, returnedAt, type Waiting } from "./grouping.ts";
+import {
+	filingOf,
+	type Group,
+	grouped,
+	groupOf,
+	nextWake,
+	returnedAt,
+	snoozeKeyOf,
+	type Waiting,
+	wakeupReturnAt,
+} from "./grouping.ts";
 import { messages } from "./messages.ts";
 import { threadsPlugin } from "./plugin.ts";
 import { type Machines, SessionRow, useMachineNames } from "./session-row.tsx";
 import styles from "./threads.module.css";
 import { useNow } from "./use-now.ts";
 import { useWaiting } from "./use-waiting.ts";
-import { useWakeupReturns, useWakeups, type Wakeups } from "./use-wakeups.ts";
+import { useWakeups, type Wakeups } from "./use-wakeups.ts";
 import { WaitOver } from "./wait-over.tsx";
 import { threadsWeb } from "./web-plugin.ts";
 
@@ -66,6 +76,14 @@ const Folds = threadsWeb.pageSlot<boolean | null>("fold", {
 });
 
 const rowsOf = <Of,>(list: List<Of>): readonly Of[] => (list.kind === "ready" ? list.rows : []);
+
+/** Merges row lists without duplicate session IDs, keeping the first occurrence of each row. */
+function dedupeRows(first: readonly Row[], second: readonly Row[]): readonly Row[] {
+	if (second.length === 0) return first;
+	const seen = new Set(first.map((r) => r.row));
+	const extra = second.filter((r) => !seen.has(r.row));
+	return extra.length === 0 ? first : [...first, ...extra];
+}
 
 /** Loads the next page of each of `lists` that has one; `undefined`: none has. */
 function moreOf(...lists: readonly List<unknown>[]): More | undefined {
@@ -90,10 +108,12 @@ export function Threads({ model }: { readonly model: RailModel }) {
 	const wakeups = useWakeups();
 	const lists = [unfiled, returned, revived, pinned, working, snoozed];
 	const rows = lists.flatMap(rowsOf);
-	const now = useNow(nextWake(rowsOf(snoozed), Date.now()));
-	useReturns(rowsOf(snoozed), waiting, now);
-	useWakeupReturns(rowsOf(snoozed), wakeups);
+	const snoozedRows = rowsOf(snoozed);
+	const now = useNow(nextWake(snoozedRows, Date.now()));
 	const groups = grouped(rows, waiting, now);
+	// Include snoozed rows surfaced via other selections (e.g. Working/Pinned) so `WaitOver` and `liveKeys` never disagree.
+	const allSnoozed = dedupeRows(snoozedRows, groups.snoozed);
+	const returnSnooze = useAutomaticReturns(allSnoozed, waiting, wakeups, now);
 	if (unfiled.kind === "unavailable") return <NotAvailable />;
 	const failed = lists.find((list) => list.kind === "failed");
 	const shared = { model, now, waiting, machines, wakeups };
@@ -104,7 +124,7 @@ export function Threads({ model }: { readonly model: RailModel }) {
 		<>
 			<ErrorLine text={failed?.kind === "failed" ? failed.error : undefined} />
 			{groups.snoozed.map((row) => (
-				<WaitOver key={row.row} row={row} />
+				<WaitOver key={row.row} onReturn={returnSnooze} row={row} />
 			))}
 			<div className={styles.groups} data-coding-pinned={root}>
 				{/* Running work stands above everything, so what the agents are at is seen without scrolling. */}
@@ -153,24 +173,67 @@ export function Threads({ model }: { readonly model: RailModel }) {
 
 const useWords = () => useMessages(messages);
 
-/** Stores each snooze that is over as a return, once: the group already shows it, and a refused write isn't repeated. */
-function useReturns(rows: readonly Row[], waiting: Waiting, now: number): void {
+/**
+ * Single coordinated path for every automatic return (deadline, raised hand, agent wait, and scheduled wakeup).
+ * Uses one deduplication key per snooze instance and checks live snooze identity before every mark write so a late
+ * or duplicate return can never overwrite a newly created snooze.
+ */
+function useAutomaticReturns(
+	rows: readonly Row[],
+	waiting: Waiting,
+	wakeups: Wakeups,
+	now: number,
+): (row: Row, at: number) => void {
 	const hold = useHeld(MyMarks, {}, NO_READ);
 	const marks = hold.kind === "ready" ? hold.held : undefined;
 	const { overlap } = useAction(marks);
 	const asked = useRef(new Set<string>());
+	const liveKeys = useRef(new Map<WorkspaceId, string>());
+
+	// Keep the latest snooze identity for every row visible to in-flight write guards.
+	const currentKeys = new Map<WorkspaceId, string>();
+	for (const row of rows) {
+		const key = snoozeKeyOf(row);
+		if (key !== undefined) currentKeys.set(row.row, key);
+	}
+	liveKeys.current = currentKeys;
+
+	const returnSnooze = useCallback(
+		(row: Row, at: number): void => {
+			if (marks === undefined) return;
+			const key = snoozeKeyOf(row);
+			if (key === undefined || liveKeys.current.get(row.row) !== key || asked.current.has(key)) return;
+			asked.current.add(key);
+			const clearWakeOnWakeup = filingOf(row).wakeOnWakeup;
+			void overlap((ctx) =>
+				giveBack((args, each) => marks.plain.set(args, each), row.row, at, ctx, {
+					clearWakeOnWakeup,
+					stillValid: (step) => {
+						const live = liveKeys.current.get(row.row);
+						// Before writing `Filed = "returned"` (step 0), require the exact original snooze.
+						// After step 0, `live === undefined` means our own write cleared the snooze; only a DIFFERENT snooze aborts.
+						return step === 0 ? live === key : live === undefined || live === key;
+					},
+				}),
+			);
+		},
+		[marks, overlap],
+	);
+
 	useEffect(() => {
 		if (marks === undefined) return;
 		for (const row of rows) {
-			const at = returnedAt(row, waiting.get(row.row), now);
-			// When it was filed too: a later snooze may end at the same time (Indefinitely, twice).
-			const { at: filedAt, until } = filingOf(row);
-			const key = `${row.row} ${filedAt} ${until}`;
-			if (at === undefined || asked.current.has(key)) continue;
-			asked.current.add(key);
-			void overlap((ctx) => giveBack((args, each) => marks.plain.set(args, each), row.row, at, ctx));
+			const deadlineOrHand = returnedAt(row, waiting.get(row.row), now);
+			const byWakeup = wakeupReturnAt(row, wakeups.bySession.get(sessionOf(row.row)));
+			const at =
+				deadlineOrHand !== undefined && byWakeup !== undefined
+					? Math.min(deadlineOrHand, byWakeup)
+					: (deadlineOrHand ?? byWakeup);
+			if (at !== undefined) returnSnooze(row, at);
 		}
-	}, [marks, overlap, rows, waiting, now]);
+	}, [marks, returnSnooze, rows, waiting, wakeups, now]);
+
+	return returnSnooze;
 }
 
 /** The groups under a fold; the Inbox has none. */

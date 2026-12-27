@@ -39,6 +39,9 @@ export const SnoozedUntil = threadsPlugin.mark("snoozed-until", int<EpochMs>({ m
 /** Whether the session had already failed when it was snoozed: that failure doesn't wake it. */
 export const FailedBefore = threadsPlugin.mark("failed-before", bool(), false);
 
+/** Whether a snoozed session waits for an actual scheduled wakeup firing rather than a fixed deadline. */
+export const WakeOnWakeup = threadsPlugin.mark("wake-on-wakeup", bool(), false);
+
 /**
  * The coding app's own pin, so a session pinned here is pinned in the project tree too. Named, not imported: Pi Roam
  * keeps the declaration private.
@@ -101,7 +104,7 @@ export const MadeSessions = threadsPlugin.selection("made", {
 	sort: [{ by: "madeAt", dir: "desc" }],
 });
 
-export const MARKS = [Filed, FiledAt, SnoozedUntil, FailedBefore] as const;
+export const MARKS = [Filed, FiledAt, SnoozedUntil, FailedBefore, WakeOnWakeup] as const;
 export const SELECTIONS = [
 	UnfiledSessions,
 	ReturnedSessions,

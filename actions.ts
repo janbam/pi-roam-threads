@@ -4,7 +4,7 @@ import { InboxIcon, KeepIcon, KeepOffIcon, TaskAltIcon } from "@earendil-works/p
 import type { RailAction, RailRow } from "@earendil-works/pi-roam/v1/web/coding";
 import { askAfterMenu } from "./asking.ts";
 import { giveBack, pin, settle } from "./filing.ts";
-import { type Group, groupOf, type SessionFacts } from "./grouping.ts";
+import { filingOf, type Group, groupOf, type SessionFacts } from "./grouping.ts";
 import { ClockIcon } from "./icons.tsx";
 import { heldMarks } from "./marks-held.ts";
 import { messages } from "./messages.ts";
@@ -53,7 +53,10 @@ const backItem = (from: "snoozed" | "settled") =>
 		from === "snoozed" ? "wake" : "unsettle",
 		{ title: messages.message(from === "snoozed" ? "wake" : "unsettle"), order: 70, icon: InboxIcon },
 		(facts) => standing(facts) === from,
-		(row, _facts, ctx) => giveBack(heldMarks(), row.workspace, Date.now(), ctx),
+		(row, facts, ctx) =>
+			giveBack(heldMarks(), row.workspace, Date.now(), ctx, {
+				clearWakeOnWakeup: filingOf(facts).wakeOnWakeup,
+			}),
 	);
 
 export const ACTIONS: readonly RailAction[] = [

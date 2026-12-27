@@ -111,7 +111,7 @@ function ArmedWakeupBadge({
 						className={styles.wakeups}
 						data-threads-wakeup-popup=""
 					>
-						{popup.open ? <WakeupDetails now={now} session={session} /> : null}
+						{popup.open ? <WakeupDetails session={session} /> : null}
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -120,18 +120,15 @@ function ArmedWakeupBadge({
 }
 
 /** Mounted only while the popover is open so per-session schedule rows are held on demand. */
-function WakeupDetails({ session, now }: { readonly session: SessionId; readonly now: number }) {
+function WakeupDetails({ session }: { readonly session: SessionId }) {
 	const { t } = useMessages(messages);
 	const hold = useHeld(SessionSchedules, { session }, DETAIL_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const manage = held?.can.manage;
 	const action = useAction(held);
 
-	if (hold.kind === "loading") return <span className={styles.wakeupSpec}>{t("wakeupLoading")}</span>;
-	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-	if (held === undefined) return null;
-
-	const rows = held.data.schedules.rows
+	const globalPaused = held?.data.globalPause.paused ?? false;
+	const rows = (held?.data.schedules.rows ?? [])
 		.filter((item) => item.status === "active" || item.status === "paused")
 		.sort((a, b) => {
 			if (a.status !== b.status) return a.status === "active" ? -1 : 1;
@@ -139,12 +136,23 @@ function WakeupDetails({ session, now }: { readonly session: SessionId; readonly
 			return a.createdAt - b.createdAt;
 		});
 
+	// Track the soonest future active schedule inside the popover so later rows stay live even if an earlier row is "due".
+	const nowSnapshot = Date.now();
+	const nextFutureTarget =
+		rows.find((item) => item.status === "active" && item.effectiveNextRunAt > nowSnapshot)?.effectiveNextRunAt ?? 0;
+	const now = useBadgeNow(nextFutureTarget, !globalPaused && nextFutureTarget > 0);
+
+	if (hold.kind === "loading") return <span className={styles.wakeupSpec}>{t("wakeupLoading")}</span>;
+	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+	if (held === undefined) return null;
+
 	return (
 		<div className={styles.wakeupList}>
-			{held.data.globalPause.paused ? <div className={styles.wakeupBanner}>{t("wakeupGlobalPaused")}</div> : null}
+			{globalPaused ? <div className={styles.wakeupBanner}>{t("wakeupGlobalPaused")}</div> : null}
 			<ErrorLine text={action.error} />
 			{rows.map((item) => (
 				<WakeupItemRow
+					globalPaused={globalPaused}
 					item={item}
 					key={item.id}
 					manage={manage}
@@ -159,12 +167,14 @@ function WakeupDetails({ session, now }: { readonly session: SessionId; readonly
 
 function WakeupItemRow({
 	item,
+	globalPaused,
 	manage,
 	now,
 	pending,
 	run,
 }: {
 	readonly item: ScheduleItem;
+	readonly globalPaused: boolean;
 	readonly manage:
 		| {
 				readonly pause: (args: { readonly id: string }, ctx: Context) => Promise<unknown>;
@@ -180,7 +190,7 @@ function WakeupItemRow({
 	const { t } = useMessages(messages);
 	const title = item.label ? `${item.shortId} · ${item.label}` : item.shortId;
 	const when =
-		item.status === "active" && item.effectiveNextRunAt > 0
+		!globalPaused && item.status === "active" && item.effectiveNextRunAt > 0
 			? formatCompactWakeup(item.effectiveNextRunAt, now, t("wakeupDue"))
 			: t("wakeupPausedShort");
 

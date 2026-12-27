@@ -38,7 +38,13 @@ export function useSnoozeChoices(nextWakeupAt?: number): {
 		const lang = language();
 		const wakeupChoice: readonly Leaf[] =
 			nextWakeupAt !== undefined && nextWakeupAt > now
-				? [{ label: t("untilNextWakeup"), detail: wakeLabel(nextWakeupAt, now, lang), time: { at: nextWakeupAt } }]
+				? [
+						{
+							label: t("untilNextWakeup"),
+							detail: wakeLabel(nextWakeupAt, now, lang),
+							time: { untilWakeup: true },
+						},
+					]
 				: [];
 		return {
 			quick: [

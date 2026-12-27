@@ -1,0 +1,8 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "janbam.schedule",
+	"version": "0.1.0",
+	"title": "Schedule Stub (test fixture)",
+	"description": "Self-contained in-memory janbam.schedule test double for pi-roam-threads browser tests.",
+	"requires": ["pi.harness", "pi.sessions"]
+}

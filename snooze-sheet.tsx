@@ -17,7 +17,7 @@ import { type Asking, ask, useAsking } from "./asking.ts";
 import { snooze } from "./filing.ts";
 import { ClockIcon } from "./icons.tsx";
 import { messages } from "./messages.ts";
-import { endOf, fieldValue, presetsAt, type Time } from "./presets.ts";
+import { endOf, fieldValue, isUntilWakeup, presetsAt, type Time } from "./presets.ts";
 import { type Branch, type Choice, useSnoozeChoices } from "./snooze-choices.ts";
 import styles from "./snooze-sheet.module.css";
 import { nextWakeupAtOf, useWakeups } from "./use-wakeups.ts";
@@ -41,7 +41,14 @@ function Sheet({ asking }: { readonly asking: Asking }) {
 		if (marks === undefined) return;
 		const until = endOf(time, Date.now());
 		const done = await action.run((ctx) =>
-			snooze((args, each) => marks.plain.set(args, each), asking.session, asking.failed, until, ctx),
+			snooze(
+				(args, each) => marks.plain.set(args, each),
+				asking.session,
+				asking.failed,
+				until,
+				ctx,
+				isUntilWakeup(time),
+			),
 		);
 		if (done.kind === "done") close();
 	};

@@ -1,16 +1,13 @@
 // Single rail-wide hold on `janbam.schedule`'s `ActiveWakeups`: maps sessions to their next scheduled wakeup
-// with structurally stable row references (preserving `SessionRow` memo), ends snoozes on `wakeSnooze` firings,
-// and degrades silently to empty when `janbam.schedule` is off.
+// with structurally stable row references (preserving `SessionRow` memo), and degrades silently to empty when
+// `janbam.schedule` is off.
 
-import { MyMarks, type SelectionRow, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useMemo, useRef } from "react";
-import { giveBack } from "./filing.ts";
-import { wokenAt } from "./grouping.ts";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { useHeld } from "@earendil-works/pi-roam/v1/web";
+import { useMemo, useRef } from "react";
 import { ActiveWakeups, type WakeupSummaryRow } from "./schedule-contract.ts";
 
 const READ = ["sessions", "globalPause"] as const;
-const NO_READ = [] as const;
 const EMPTY: ReadonlyMap<SessionId, WakeupSummaryRow> = new Map();
 
 /** Server-wide wakeup summary held once at the Threads rail root (zero per-row holds). */
@@ -26,7 +23,8 @@ function sameSummary(a: WakeupSummaryRow, b: WakeupSummaryRow): boolean {
 		a.nextRunAt === b.nextRunAt &&
 		a.nextLabel === b.nextLabel &&
 		a.nextShortId === b.nextShortId &&
-		a.lastWakeSnoozeAt === b.lastWakeSnoozeAt
+		a.lastWakeSnoozeAt === b.lastWakeSnoozeAt &&
+		a.lastFiredAt === b.lastFiredAt
 	);
 }
 
@@ -58,30 +56,6 @@ export function nextWakeupAtOf(summary: WakeupSummaryRow | undefined, globalPaus
 	return summary !== undefined && !globalPaused && summary.activeCount > 0 && summary.nextRunAt > 0
 		? summary.nextRunAt
 		: undefined;
-}
-
-/**
- * Ends a snoozed session's snooze when a `wakeSnooze: true` schedule fires after the session was snoozed.
- * Reuses the rail-wide `ActiveWakeups` hold so zero per-row holds are opened.
- */
-export function useWakeupReturns(rows: readonly SelectionRow<WorkspaceId>[], wakeups: Wakeups): void {
-	const hold = useHeld(MyMarks, {}, NO_READ);
-	const marks = hold.kind === "ready" ? hold.held : undefined;
-	const { overlap } = useAction(marks);
-	const asked = useRef(new Set<string>());
-	useEffect(() => {
-		if (marks === undefined || wakeups.bySession.size === 0) return;
-		for (const row of rows) {
-			const summary = wakeups.bySession.get(sessionOf(row.row));
-			const firedAt = summary !== undefined && summary.lastWakeSnoozeAt > 0 ? summary.lastWakeSnoozeAt : undefined;
-			const at = wokenAt(row, firedAt);
-			if (at === undefined) continue;
-			const key = `${row.row} ${at}`;
-			if (asked.current.has(key)) continue;
-			asked.current.add(key);
-			void overlap((ctx) => giveBack((args, each) => marks.plain.set(args, each), row.row, at, ctx));
-		}
-	}, [marks, overlap, rows, wakeups]);
 }
 
 /** Compact countdown text for the sidebar row badge (`42s`, `4m`, `1h 20m`, `2d`, or `dueLabel`). */
