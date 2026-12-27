@@ -20,12 +20,15 @@ export function SnoozeMenu({
 	className,
 	choose,
 	custom,
+	nextWakeupAt,
 }: Choose & {
 	readonly name: string;
 	readonly busy: boolean;
 	readonly className: string | undefined;
 	/** Asks for a time of the person's own. */
 	readonly custom: () => void;
+	/** Next active scheduled wakeup for this session, offered as "Until next wakeup". */
+	readonly nextWakeupAt?: number | undefined;
 }) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
@@ -47,7 +50,7 @@ export function SnoozeMenu({
 			<Menu.Portal>
 				<Menu.Positioner align="end" sideOffset={4}>
 					<Menu.Popup className={styles.popup} data-threads-presets="">
-						<TopChoices choose={choose} custom={custom} />
+						<TopChoices choose={choose} custom={custom} nextWakeupAt={nextWakeupAt} />
 					</Menu.Popup>
 				</Menu.Positioner>
 			</Menu.Portal>
@@ -56,9 +59,13 @@ export function SnoozeMenu({
 }
 
 /** Mounted with the popup, so its times are as of its opening. */
-function TopChoices({ choose, custom }: Choose & { readonly custom: () => void }) {
+function TopChoices({
+	choose,
+	custom,
+	nextWakeupAt,
+}: Choose & { readonly custom: () => void; readonly nextWakeupAt?: number | undefined }) {
 	const { t } = useMessages(messages);
-	const { quick, drill } = useSnoozeChoices();
+	const { quick, drill } = useSnoozeChoices(nextWakeupAt);
 	return (
 		<>
 			<Choices choices={quick} choose={choose} />

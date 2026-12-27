@@ -1,156 +1,74 @@
-// The groups on page stand-ins: a session that asks the person something leaves Working and Snoozed for the Inbox, and
-// a snooze it ends is stored as a return.
+// Browser tests of the Threads groups, using real requests, facts and persisted marks.
 import assert from "node:assert/strict";
-import { afterEach, it } from "node:test";
-import {
-	allow,
-	constant,
-	BACKGROUND_CONTEXT as context,
-	type EpochMs,
-	RequestInbox,
-	type RequestInboxPage,
-	type SessionId,
-	type Static,
-	type WorkspaceId,
-} from "@earendil-works/pi-roam/v1";
+import { it } from "node:test";
+import { type EpochMs, epochNow, MyMarks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { Project } from "@earendil-works/pi-roam/v1/coding";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { ids } from "@earendil-works/pi-roam/v1/testing";
-import { type PageStandIns, pageStandIns, type StandIn } from "@earendil-works/pi-roam/v1/testing/page";
+import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { componentOf } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import {
-	Filed,
-	FiledAt,
-	SessionWaits,
-	SettledSessions,
-	SnoozedSessions,
-	SnoozedUntil,
-	WorkingSessions,
-} from "../contract.ts";
+import { Filed, FiledAt, SnoozedUntil } from "../contract.ts";
 import { useMarksForMenus } from "../marks-held.ts";
 import { INDEFINITE } from "../presets.ts";
 import { Threads } from "../threads.tsx";
+import { ask, endWait, projectFolder } from "./threads-world.node.ts";
 
-const pi = ids.workspace("pi");
-const busy = ids.workspace("busy");
-const asleep = ids.workspace("asleep");
-const done = ids.workspace("done");
-const project = ids.workspace("project");
-const inProject = ids.workspace("in-project");
-const SNOOZED_AT = 1000;
-
-/** The person's request inbox: one open request of `session`, raised at `raisedAt`. */
-function asking(session: WorkspaceId, raisedAt: number): StandIn {
-	const row = {
-		request: "r1",
-		type: "question",
-		workspace: session,
-		place: "Root",
-		asker: "Pi",
-		why: "",
-		input: null,
-		description: "Which one?",
-		rule: { kind: "first" },
-		atLeast: "participant",
-		raisedAt: raisedAt as EpochMs,
-		expiresAt: (raisedAt + 1e9) as EpochMs,
-		eligible: 1,
-		answered: 0,
-		canAnswer: true,
-		canWithdraw: false,
-		outcome: null,
-		conversation: { session: session as unknown as SessionId, key: "main" },
-	} as unknown as Static<typeof RequestInboxPage>["rows"][number];
-	const page = async () => ({ rows: [row] });
-	return {
-		serve: (host) =>
-			host.serve(
-				RequestInbox,
-				() => ({ revision: constant("1"), count: async () => 1, page, actionablePage: page }),
-				{ admit: () => constant(allow({})) },
-			),
-	};
+/** The initial marks as the signed-in person would write them. */
+async function file(page: ComponentPage, row: WorkspaceId, state: "snoozed" | "settled", at: EpochMs) {
+	for (const [mark, value] of [
+		[Filed.name, state],
+		[FiledAt.name, at],
+		[SnoozedUntil.name, state === "snoozed" ? INDEFINITE : 0],
+	] as const)
+		await page.things.setMark({ person: page.person, workspace: row, row, mark, value });
 }
 
-/** Every session's last wait, over at `at`. */
-const waitedUntil = (at: number): StandIn => ({
-	serve: (host) =>
-		host.serve(
-			SessionWaits,
-			() => ({
-				ended: constant({ rows: [{ at: at as EpochMs }], moreAfter: false }),
-				over: async () => null,
-			}),
-			{ admit: () => constant(allow({})) },
-		),
-});
-
-let page: PageStandIns;
-afterEach(() => page.close(context));
-
-async function threadsWith(serve: readonly StandIn[]): Promise<void> {
-	const session = { kind: SessionWorkspace.name };
-	page = await pageStandIns(
-		{
-			tree: {
-				workspace: pi,
-				kind: ids.kind("pi.things.pi"),
-				name: "Root",
-				children: [
-					{
-						...session,
-						workspace: busy,
-						name: "Busy",
-						facts: { attention: "working", touchedAt: 500 as EpochMs },
-					},
-					{
-						...session,
-						workspace: asleep,
-						name: "Asleep",
-						facts: { touchedAt: 500 as EpochMs },
-						marks: { [Filed.name]: "snoozed", [FiledAt.name]: SNOOZED_AT, [SnoozedUntil.name]: INDEFINITE },
-					},
-					{
-						...session,
-						workspace: done,
-						name: "Done",
-						facts: { touchedAt: 500 as EpochMs },
-						marks: { [Filed.name]: "settled", [FiledAt.name]: SNOOZED_AT },
-					},
-					{
-						workspace: project,
-						kind: ids.kind("pi.coding.project"),
-						name: "😡 Wrath",
-						children: [
-							{
-								...session,
-								workspace: inProject,
-								name: "In a project",
-								facts: { attention: "working", touchedAt: 400 as EpochMs },
-							},
-						],
-					},
-				],
-			},
-			selections: [
-				{ selection: WorkingSessions, workspace: pi, rows: [busy, inProject] },
-				{ selection: SnoozedSessions, workspace: pi, rows: [asleep] },
-				{ selection: SettledSessions, workspace: pi, rows: [done] },
-			],
-			serve,
-			answers: () => null,
-			components: [componentOf(RailRowView, ({ row }) => <span data-row="">{row.name}</span>)],
-			builtIns: ["things", "transcript", "mentions", "preferences"],
-		},
-		context,
-	);
-	// The groups read only the model's root and its places' names; the first line's view is the test's.
+/** A real set of working, snoozed and settled sessions below the rail root. */
+async function threadsWith() {
+	const page = await componentPage({
+		as: "owner",
+		builtIns: ["things", "transcript", "mentions", "preferences", "coding", "commands", "environments"],
+		components: [componentOf(RailRowView, ({ row }) => <span data-row="">{row.name}</span>, { replaces: true })],
+	});
+	const by = { kind: "person", person: page.person } as const;
+	const session = (name: string, workspace = page.pi) =>
+		page.things.makeWorkspace({ workspace, kind: SessionWorkspace.name, name, input: {}, by });
+	const busy = await session("Busy");
+	const asleep = await session("Asleep");
+	const done = await session("Done");
+	const project = await page.things.makeWorkspace({
+		workspace: page.pi,
+		kind: Project.name,
+		name: "😡 Wrath",
+		input: { folder: await projectFolder() },
+		by,
+	});
+	const inProject = await session("In a project", project);
+	for (const [row, touchedAt] of [
+		[busy, 500],
+		[inProject, 400],
+	] as const)
+		await page.things.setFacts({
+			row,
+			kind: SessionWorkspace.name,
+			attention: "working",
+			touchedAt: touchedAt as EpochMs,
+		});
+	for (const [row, state] of [
+		[asleep, "snoozed"],
+		[done, "settled"],
+	] as const) {
+		await page.things.setFacts({ row, kind: SessionWorkspace.name, touchedAt: 500 as EpochMs });
+		await file(page, row, state, 1000 as EpochMs);
+	}
 	const source = {
 		useName: (place: WorkspaceId) => ({ kind: "ready", value: place === project ? "😡 Wrath" : "Root" }),
 	};
-	page.render(<Rail model={{ root: pi, source } as unknown as RailModel} />);
-	await waitFor(() => assert.ok(document.querySelector("[data-row]") !== null));
+	page.render(<Rail model={{ root: page.pi, source } as unknown as RailModel} />);
+	await page.loaded();
+	assert.ok(document.querySelector("[data-row]") !== null);
+	return { page, busy, asleep, inProject };
 }
 
 /** The groups with the marks held for their buttons, as the rail holds them. */
@@ -159,23 +77,28 @@ function Rail({ model }: { readonly model: RailModel }) {
 	return <Threads model={model} />;
 }
 
-const marksSet = () =>
-	page.log.calls
-		.map(({ args }) => args as { readonly row: string; readonly mark: string; readonly value: unknown })
-		.filter(({ mark }) => mark !== undefined);
+/** The marks the browser has actually written, in order. */
+function marksSet(page: ComponentPage) {
+	return page.calls.log.flatMap(({ contract, method, args }) =>
+		contract === MyMarks.name && method === "set"
+			? [args[0] as { readonly row: string; readonly mark: string; readonly value: unknown }]
+			: [],
+	);
+}
 
 const namesIn = (group: string) =>
 	[...document.querySelectorAll(`[data-threads-group="${group}"] [data-row]`)].map((row) => row.textContent);
 
 it("moves a working session that asks something to the Inbox, and leaves the snoozed one asleep", async () => {
-	await threadsWith([asking(busy, SNOOZED_AT + 1)]);
+	const { page, busy } = await threadsWith();
+	await ask(busy, page.person);
 	await waitFor(() => assert.deepEqual(namesIn("inbox"), ["Busy"]));
 	assert.deepEqual(namesIn("working"), ["In a project"]);
 	assert.ok(document.querySelector('[data-threads-group="snoozed"]') !== null);
 });
 
 it("shows the Inbox without a fold, and Working above it and the other groups below", async () => {
-	await threadsWith([]);
+	await threadsWith();
 	await waitFor(() => assert.deepEqual(namesIn("working"), ["Busy", "In a project"]));
 	const folds = [...document.querySelectorAll("[data-threads-group]:has(> [aria-expanded])")];
 	assert.deepEqual(
@@ -191,7 +114,7 @@ it("shows the Inbox without a fold, and Working above it and the other groups be
 });
 
 it("counts the settled sessions while their group is folded", async () => {
-	await threadsWith([]);
+	await threadsWith();
 	const header = () => document.querySelector('[data-threads-group="settled"] > [aria-expanded]');
 	await waitFor(() => assert.equal(header()?.textContent, "Settled1"));
 	assert.equal(header()?.getAttribute("aria-expanded"), "false");
@@ -199,65 +122,66 @@ it("counts the settled sessions while their group is folded", async () => {
 });
 
 it("wakes a snoozed session that asks something, and stores its return once", async () => {
-	await threadsWith([asking(asleep, SNOOZED_AT + 1)]);
+	const { page, asleep } = await threadsWith();
+	await ask(asleep, page.person);
 	await waitFor(() => assert.deepEqual(namesIn("inbox"), ["Asleep"]));
 	assert.deepEqual(namesIn("working"), ["Busy", "In a project"]);
-	await waitFor(() => assert.equal(marksSet().length, 3));
+	await waitFor(() => assert.equal(marksSet(page).length, 3));
 	assert.deepEqual(
-		marksSet().map(({ row, mark }) => [row, mark]),
+		marksSet(page).map(({ row, mark }) => [row, mark]),
 		[Filed, FiledAt, SnoozedUntil].map(({ name }) => [asleep, name]),
 	);
-	assert.equal(marksSet()[0]?.value, "returned");
-	assert.equal(marksSet()[2]?.value, 0);
+	assert.equal(marksSet(page)[0]?.value, "returned");
+	assert.equal(marksSet(page)[2]?.value, 0);
 });
 
 it("stores a second snooze's return too when both would have ended at the same time", async () => {
-	await threadsWith([]);
-	const file = (filed: string, at: number, until: number) => {
-		page.behavior.setMark(asleep, Filed.name, filed);
-		page.behavior.setMark(asleep, FiledAt.name, at);
-		page.behavior.setMark(asleep, SnoozedUntil.name, until);
-	};
-	page.behavior.setFacts(asleep, { attention: "failed", touchedAt: (SNOOZED_AT + 1) as EpochMs });
-	await waitFor(() => assert.equal(marksSet().length, 3));
-	// The stand-in only logs the page's writes, so the stored return and the person's next snooze are set here.
-	file("returned", SNOOZED_AT + 2, 0);
-	page.behavior.setFacts(asleep, { attention: "none", touchedAt: (SNOOZED_AT + 1) as EpochMs });
-	file("snoozed", SNOOZED_AT + 10, INDEFINITE);
+	const { page, asleep } = await threadsWith();
+	const fail = () =>
+		page.things.setFacts({ row: asleep, kind: SessionWorkspace.name, attention: "failed", touchedAt: epochNow() });
+	await fail();
+	await waitFor(() => assert.equal(marksSet(page).length, 3));
+	await page.loaded();
+	// The first return is persisted; refile the same session and let another failure wake it.
+	await page.things.setFacts({ row: asleep, kind: SessionWorkspace.name, attention: "none" });
+	await file(page, asleep, "snoozed", epochNow());
 	await waitFor(() => assert.ok(document.querySelector('[data-threads-group="snoozed"]') !== null));
-	page.behavior.setFacts(asleep, { attention: "failed", touchedAt: (SNOOZED_AT + 11) as EpochMs });
-	await waitFor(() => assert.equal(marksSet().length, 6));
-	assert.deepEqual([marksSet()[3]?.row, marksSet()[3]?.value], [asleep, "returned"]);
+	await fail();
+	await waitFor(() => assert.equal(marksSet(page).length, 6));
+	assert.deepEqual([marksSet(page)[3]?.row, marksSet(page)[3]?.value], [asleep, "returned"]);
 });
 
 it("wakes a snoozed session whose agent's wait is over, standing where that was", async () => {
-	await threadsWith([waitedUntil(SNOOZED_AT + 1)]);
-	await waitFor(() => assert.equal(marksSet().length, 3));
+	const { page, asleep } = await threadsWith();
+	const endedAt = await endWait(asleep, page.person, page.name);
+	await waitFor(() => assert.equal(marksSet(page).length, 3));
 	assert.deepEqual(
-		marksSet().map(({ row, mark, value }) => [row, mark, value]),
+		marksSet(page).map(({ row, mark, value }) => [row, mark, value]),
 		[
 			[asleep, Filed.name, "returned"],
-			[asleep, FiledAt.name, SNOOZED_AT + 1],
+			[asleep, FiledAt.name, endedAt],
 			[asleep, SnoozedUntil.name, 0],
 		],
 	);
 });
 
 it("settles from the row's button, which a working session doesn't have", async () => {
-	await threadsWith([asking(asleep, SNOOZED_AT + 1)]);
-	await waitFor(() => assert.equal(marksSet().length, 3));
+	const { page, busy, asleep } = await threadsWith();
+	await ask(asleep, page.person);
+	await waitFor(() => assert.equal(marksSet(page).length, 3));
 	const button = (session: string, name: RegExp) =>
 		[...document.querySelectorAll(`[data-threads-row="${session}"] button`)].find((each) =>
 			name.test(each.getAttribute("aria-label") ?? ""),
 		) as HTMLElement | undefined;
 	assert.equal(button(busy, /^Settle/), undefined);
 	assert.ok(button(busy, /^Snooze/) !== undefined);
-	button(asleep, /^Settle/)?.click();
-	await waitFor(() => assert.deepEqual([marksSet()[3]?.row, marksSet()[3]?.value], [asleep, "settled"]));
+	await page.user.hover(document.querySelector(`[data-threads-row="${asleep}"]`)!);
+	await page.user.click(button(asleep, /^Settle/)!);
+	await waitFor(() => assert.deepEqual([marksSet(page)[3]?.row, marksSet(page)[3]?.value], [asleep, "settled"]));
 });
 
 it("shows a project's emoji once, in place of its letters", async () => {
-	await threadsWith([]);
+	const { inProject } = await threadsWith();
 	const about = () => document.querySelector(`[data-threads-row="${inProject}"]`)?.lastElementChild;
 	await waitFor(() => assert.equal(about()?.textContent, "😡Wrath"));
 });

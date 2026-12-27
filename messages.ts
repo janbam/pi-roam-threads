@@ -59,5 +59,18 @@ export const messages = threadsPlugin.messages({
 		draft: "draft",
 		merged: "merged",
 		closed: "closed",
+		untilNextWakeup: "Until next wakeup",
+		wakeupActive: (countdown: string, count: number) =>
+			count > 1 ? `Next wakeup in ${countdown} (${count} active)` : `Next wakeup in ${countdown}`,
+		wakeupPaused: (count: number) => (count > 1 ? `${count} paused wakeups` : "Wakeup paused"),
+		wakeupGlobalPaused: "All wakeups paused",
+		wakeupDue: "due",
+		wakeupPausedShort: "paused",
+		wakeupPause: "Pause",
+		wakeupResume: "Resume",
+		wakeupTrigger: "Fire now",
+		wakeupCancel: "Cancel",
+		wakeupPopoverLabel: "Scheduled wakeups",
+		wakeupLoading: "Loading…",
 	},
 });

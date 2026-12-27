@@ -1,6 +1,6 @@
 // "Snooze until": the choices for the session a row's menu asked about, one list at a time, and a time of one's own.
 import { Button } from "@earendil-works/elanor-react";
-import { MyMarks } from "@earendil-works/pi-roam/v1";
+import { MyMarks, sessionOf } from "@earendil-works/pi-roam/v1";
 import {
 	ActionRow,
 	ArrowBackIcon,
@@ -17,9 +17,10 @@ import { type Asking, ask, useAsking } from "./asking.ts";
 import { snooze } from "./filing.ts";
 import { ClockIcon } from "./icons.tsx";
 import { messages } from "./messages.ts";
-import { endOf, fieldValue, presetsAt, type Time } from "./presets.ts";
+import { endOf, fieldValue, isUntilWakeup, presetsAt, type Time } from "./presets.ts";
 import { type Branch, type Choice, useSnoozeChoices } from "./snooze-choices.ts";
 import styles from "./snooze-sheet.module.css";
+import { nextWakeupAtOf, useWakeups } from "./use-wakeups.ts";
 
 export function SnoozeSheet() {
 	const asking = useAsking();
@@ -33,11 +34,21 @@ function Sheet({ asking }: { readonly asking: Asking }) {
 	const hold = useHeld(MyMarks, {}, NO_READ);
 	const marks = hold.kind === "ready" ? hold.held : undefined;
 	const action = useAction(marks);
+	const wakeups = useWakeups();
+	const summary = wakeups.bySession.get(sessionOf(asking.session));
+	const nextWakeupAt = nextWakeupAtOf(summary, wakeups.globalPaused);
 	const choose = async (time: Time, close: () => void) => {
 		if (marks === undefined) return;
 		const until = endOf(time, Date.now());
 		const done = await action.run((ctx) =>
-			snooze((args, each) => marks.plain.set(args, each), asking.session, asking.failed, until, ctx),
+			snooze(
+				(args, each) => marks.plain.set(args, each),
+				asking.session,
+				asking.failed,
+				until,
+				ctx,
+				isUntilWakeup(time),
+			),
 		);
 		if (done.kind === "done") close();
 	};
@@ -55,6 +66,7 @@ function Sheet({ asking }: { readonly asking: Asking }) {
 						busy={marks === undefined || action.pending}
 						choose={(time) => void choose(time, close)}
 						custom={asking.custom === true}
+						nextWakeupAt={nextWakeupAt}
 					/>
 					<ErrorLine text={action.error ?? (hold.kind === "failed" ? hold.error : undefined)} />
 				</>
@@ -65,9 +77,13 @@ function Sheet({ asking }: { readonly asking: Asking }) {
 
 type StepProps = { readonly busy: boolean; readonly choose: (time: Time) => void };
 
-function Steps({ custom, ...props }: StepProps & { readonly custom: boolean }) {
+function Steps({
+	custom,
+	nextWakeupAt,
+	...props
+}: StepProps & { readonly custom: boolean; readonly nextWakeupAt?: number | undefined }) {
 	const { t } = useMessages(messages);
-	const { quick, drill } = useSnoozeChoices();
+	const { quick, drill } = useSnoozeChoices(nextWakeupAt);
 	/** The lists drilled into, the shown one last. */
 	const [path, setPath] = useState<readonly Branch[]>([]);
 	const [own, setOwn] = useState(custom);

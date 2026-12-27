@@ -27,17 +27,37 @@ export const language = () => document.documentElement.lang || navigator.languag
 
 const upTo = (count: number) => Array.from({ length: count }, (_, index) => index + 1);
 
-/** The choices as of the first render: the quick ones, and those to drill down. */
-export function useSnoozeChoices(): { readonly quick: readonly Leaf[]; readonly drill: readonly Branch[] } {
+/** The choices as of the first render: the quick ones (plus "Until next wakeup" when armed), and those to drill down. */
+export function useSnoozeChoices(nextWakeupAt?: number): {
+	readonly quick: readonly Leaf[];
+	readonly drill: readonly Branch[];
+} {
 	const { t } = useMessages(messages);
 	const [now] = useState(Date.now);
 	return useMemo(() => {
 		const lang = language();
+		const wakeupChoice: readonly Leaf[] =
+			nextWakeupAt !== undefined && nextWakeupAt > now
+				? [
+						{
+							label: t("untilNextWakeup"),
+							detail: wakeLabel(nextWakeupAt, now, lang),
+							time: { untilWakeup: true },
+						},
+					]
+				: [];
 		return {
-			quick: presetsAt(now).map(({ id, time }) => {
-				const end = endOf(time, now);
-				return { label: t(id), detail: id === "tomorrow" ? timeLabel(end, lang) : wakeLabel(end, now, lang), time };
-			}),
+			quick: [
+				...wakeupChoice,
+				...presetsAt(now).map(({ id, time }) => {
+					const end = endOf(time, now);
+					return {
+						label: t(id),
+						detail: id === "tomorrow" ? timeLabel(end, lang) : wakeLabel(end, now, lang),
+						time,
+					};
+				}),
+			],
 			drill: [
 				{
 					label: t("in"),
@@ -61,5 +81,5 @@ export function useSnoozeChoices(): { readonly quick: readonly Leaf[]; readonly 
 				},
 			],
 		};
-	}, [now, t]);
+	}, [nextWakeupAt, now, t]);
 }

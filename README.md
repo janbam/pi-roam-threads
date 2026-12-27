@@ -107,9 +107,15 @@ Pull requests take three parts: `worker.ts` finds them in what the agents run (`
 
 ## Develop
 
+Use Node 26.15.1 or newer and Chrome or Chromium (`CHROMIUM_BIN` can name its executable).
+
+For Roam 1.12.0, install the test dependencies outside the plugin root; the loader can reject SDK contract imports when the SDK lives inside it. From a clean development checkout with no `node_modules`:
+
 ```sh
-npm install --ignore-scripts
-npm run format
+deps=$(mktemp -d)
+cp package.json package-lock.json "$deps/"
+npm --prefix "$deps" ci --ignore-scripts
+ln -s "$deps/node_modules" node_modules
 npm run check
 npm test
 npm run test:page

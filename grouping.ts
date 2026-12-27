@@ -1,6 +1,6 @@
 // Which group a session is in, as T3 Code sorts its threads: snoozed, settled, pinned, working, else the Inbox.
 import type { SelectionRow, WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { FailedBefore, Filed, FiledAt, Pinned, SnoozedUntil } from "./contract.ts";
+import { FailedBefore, Filed, FiledAt, Pinned, SnoozedUntil, WakeOnWakeup } from "./contract.ts";
 
 export type Group = "pinned" | "inbox" | "working" | "snoozed" | "settled";
 
@@ -21,8 +21,15 @@ export function filingOf({ marks }: Pick<SessionFacts, "marks">) {
 		at: number(FiledAt.name),
 		until: number(SnoozedUntil.name),
 		failedBefore: marks[FailedBefore.name] === true,
+		wakeOnWakeup: marks[WakeOnWakeup.name] === true,
 		pinned: marks[Pinned.name] === true,
 	};
+}
+
+/** Stable identity of one active snooze instance (`undefined` when not snoozed or half-written). */
+export function snoozeKeyOf(row: Pick<SessionFacts, "marks"> & { readonly row: WorkspaceId }): string | undefined {
+	const { filed, at, until, wakeOnWakeup } = filingOf(row);
+	return filed === "snoozed" && until !== 0 ? `${row.row} ${at} ${until} ${wakeOnWakeup}` : undefined;
 }
 
 /**
@@ -61,6 +68,22 @@ export function returnedAt(facts: SessionFacts, requestAt: number | undefined, n
 export function wokenAt(facts: SessionFacts, ended: number | undefined): number | undefined {
 	const { filed, at, until } = filingOf(facts);
 	return ended !== undefined && filed === "snoozed" && until !== 0 && ended > at ? ended : undefined;
+}
+
+/**
+ * When a snoozed session came back because a scheduled wakeup actually fired:
+ * - "Until next wakeup" snoozes (`wakeOnWakeup`) wake on any actual firing (`lastFiredAt > at`).
+ * - Other snoozes wake only on a `wakeSnooze: true` firing (`lastWakeSnoozeAt > at`).
+ */
+export function wakeupReturnAt(
+	facts: SessionFacts,
+	summary: { readonly lastWakeSnoozeAt: number; readonly lastFiredAt: number } | undefined,
+): number | undefined {
+	if (summary === undefined) return undefined;
+	const { filed, at, until, wakeOnWakeup } = filingOf(facts);
+	if (filed !== "snoozed" || until === 0) return undefined;
+	const fired = wakeOnWakeup ? Math.max(summary.lastFiredAt, summary.lastWakeSnoozeAt) : summary.lastWakeSnoozeAt;
+	return fired > 0 && fired > at ? fired : undefined;
 }
 
 /** When the next snooze of `rows` ends after `now`. */

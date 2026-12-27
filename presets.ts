@@ -1,7 +1,10 @@
 // When a snooze can end: the quick choices, and those a person drills down to, in the device's local time.
 
-/** A time offered: a fixed one, or one counted from the press ("In 1 hour"), not from when the menu opened. */
-export type Time = { readonly at: number } | { readonly in: (pressed: number) => number };
+/** A time offered: a fixed one, one counted from the press ("In 1 hour"), or waiting for the next scheduled wakeup firing. */
+export type Time =
+	| { readonly at: number }
+	| { readonly in: (pressed: number) => number }
+	| { readonly untilWakeup: true };
 
 export type Preset = {
 	readonly id: "halfHour" | "hour" | "tomorrow" | "nextWeek" | "indefinite";
@@ -33,8 +36,12 @@ export const inDays = (count: number): Time => ({
 	},
 });
 
+/** Whether `time` snoozes until a scheduled wakeup actually fires rather than a fixed clock time. */
+export const isUntilWakeup = (time: Time): boolean => "untilWakeup" in time;
+
 /** When `time` ends if chosen at `pressed`. */
-export const endOf = (time: Time, pressed: number): number => ("at" in time ? time.at : time.in(pressed));
+export const endOf = (time: Time, pressed: number): number =>
+	"untilWakeup" in time ? INDEFINITE : "at" in time ? time.at : time.in(pressed);
 
 /** The quick choices at `now`, without a time an earlier one already gives. */
 export function presetsAt(now: number): readonly Preset[] {
