@@ -71,5 +71,6 @@ export const messages = threadsPlugin.messages({
 		wakeupTrigger: "Fire now",
 		wakeupCancel: "Cancel",
 		wakeupPopoverLabel: "Scheduled wakeups",
+		wakeupLoading: "Loading…",
 	},
 });

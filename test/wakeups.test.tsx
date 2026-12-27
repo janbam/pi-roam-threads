@@ -1,7 +1,7 @@
 // Browser tests of Threads' `janbam.schedule` integration: Line-2 wakeup countdown indicator,
 // on-demand quick-actions popover (Pause / Resume / Cancel), "Until next wakeup" snooze option,
 // and automatic un-snooze when a `wakeSnooze: true` wakeup fires.
-// roam-test: plugins ../../../work/pi-plugins/schedule
+// roam-test: plugins ../../../work/pi-plugins/status-bar ../../../work/pi-plugins/schedule
 
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -11,11 +11,11 @@ import { type ComponentPage, componentPage } from "@earendil-works/pi-roam/v1/te
 import { componentOf, useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { waitFor } from "@testing-library/dom";
-import { SessionSchedules } from "janbam-schedule/contract";
 import { useEffect, useRef } from "react";
 import { Filed, FiledAt, SnoozedUntil } from "../contract.ts";
 import { useMarksForMenus } from "../marks-held.ts";
 import { INDEFINITE } from "../presets.ts";
+import { SessionSchedules } from "../schedule-contract.ts";
 import { Threads } from "../threads.tsx";
 
 type ArmArgs = {
@@ -52,7 +52,7 @@ function Rail({
 	useMarksForMenus();
 	return (
 		<>
-			{arm === undefined ? null : <Arm args={arm.args} session={arm.session} />}
+			{arm === undefined ? null : <Arm args={arm.args} key={arm.args.label} session={arm.session} />}
 			<Threads model={model} />
 		</>
 	);
@@ -131,9 +131,25 @@ it("shows the Line-2 wakeup countdown, manages it from the popover, and offers U
 	await page.user.click(await page.screen.findByRole("button", { name: "Resume" }));
 	await waitFor(() => assert.equal(badge()?.getAttribute("data-wakeup-state"), "active"));
 	await page.screen.findByRole("button", { name: "Pause" });
+	await page.loaded();
 
 	await page.user.click(await page.screen.findByRole("button", { name: "Cancel" }));
 	await waitFor(() => assert.ok(badge() === null));
+
+	// Re-arming the same session after cancelling inside the popover must NOT spontaneously re-open the popover.
+	const source = { useName: () => ({ kind: "ready", value: "Root" }) };
+	page.render(
+		<Rail
+			arm={{
+				session: sessionOf(active),
+				args: { in: "15m", label: "second-arm", prompt: "Follow-up check." },
+			}}
+			model={{ root: page.pi, source } as unknown as RailModel}
+		/>,
+	);
+	await waitFor(() => assert.ok(badge() !== null));
+	await page.loaded();
+	assert.ok(document.querySelector("[data-threads-wakeup-popup][data-open]") === null);
 });
 
 it("wakes a snoozed session back to the Inbox when a wakeSnooze schedule fires", async () => {

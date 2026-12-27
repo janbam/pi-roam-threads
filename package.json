@@ -34,9 +34,6 @@
 	"engines": {
 		"node": ">=26.15.1"
 	},
-	"dependencies": {
-		"janbam-schedule": "file:../../../work/pi-plugins/schedule"
-	},
 	"peerDependencies": {
 		"@earendil-works/pi-roam": "^1.10.0"
 	},

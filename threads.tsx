@@ -251,7 +251,11 @@ function Rows({ rows, now, waiting, wakeups, ...shared }: RowsProps & { readonly
 				{rows.map((row) => {
 					const asked = waiting.get(row.row);
 					const group = groupOf(row, asked, now);
-					const wakeup = wakeups.bySession.get(sessionOf(row.row));
+					const rawWakeup = wakeups.bySession.get(sessionOf(row.row));
+					const wakeup =
+						rawWakeup !== undefined && (rawWakeup.activeCount > 0 || rawWakeup.pausedCount > 0)
+							? rawWakeup
+							: undefined;
 					return (
 						<SessionRow
 							{...shared}

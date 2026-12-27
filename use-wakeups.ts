@@ -1,12 +1,13 @@
-// Single rail-wide hold on `janbam.schedule`'s `ActiveWakeups`: maps sessions to their next scheduled wakeup,
-// ends snoozes when a `wakeSnooze` wakeup fires, and degrades silently to empty when `janbam.schedule` is off.
+// Single rail-wide hold on `janbam.schedule`'s `ActiveWakeups`: maps sessions to their next scheduled wakeup
+// with structurally stable row references (preserving `SessionRow` memo), ends snoozes on `wakeSnooze` firings,
+// and degrades silently to empty when `janbam.schedule` is off.
 
 import { MyMarks, type SelectionRow, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { useAction, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { ActiveWakeups, type WakeupSummaryRow } from "janbam-schedule/contract";
 import { useEffect, useMemo, useRef } from "react";
 import { giveBack } from "./filing.ts";
 import { wokenAt } from "./grouping.ts";
+import { ActiveWakeups, type WakeupSummaryRow } from "./schedule-contract.ts";
 
 const READ = ["sessions", "globalPause"] as const;
 const NO_READ = [] as const;
@@ -18,18 +19,45 @@ export type Wakeups = {
 	readonly globalPaused: boolean;
 };
 
+function sameSummary(a: WakeupSummaryRow, b: WakeupSummaryRow): boolean {
+	return (
+		a.activeCount === b.activeCount &&
+		a.pausedCount === b.pausedCount &&
+		a.nextRunAt === b.nextRunAt &&
+		a.nextLabel === b.nextLabel &&
+		a.nextShortId === b.nextShortId &&
+		a.lastWakeSnoozeAt === b.lastWakeSnoozeAt
+	);
+}
+
 /** Holds `ActiveWakeups` once for the sidebar; returns an empty map when `janbam.schedule` is unavailable. */
 export function useWakeups(): Wakeups {
 	const hold = useHeld(ActiveWakeups, {}, READ);
 	const sessions = hold.kind === "ready" ? hold.held.data.sessions : undefined;
 	const globalPaused = hold.kind === "ready" ? hold.held.data.globalPause.paused : false;
+	const prevRef = useRef<ReadonlyMap<SessionId, WakeupSummaryRow>>(EMPTY);
+
 	return useMemo(() => {
-		if (sessions === undefined || sessions.length === 0) return { bySession: EMPTY, globalPaused };
-		return {
-			bySession: new Map(sessions.map((row) => [row.session, row])),
-			globalPaused,
-		};
+		if (sessions === undefined || sessions.length === 0) {
+			prevRef.current = EMPTY;
+			return { bySession: EMPTY, globalPaused };
+		}
+		const prev = prevRef.current;
+		const next = new Map<SessionId, WakeupSummaryRow>();
+		for (const row of sessions) {
+			const prior = prev.get(row.session);
+			next.set(row.session, prior !== undefined && sameSummary(prior, row) ? prior : row);
+		}
+		prevRef.current = next;
+		return { bySession: next, globalPaused };
 	}, [sessions, globalPaused]);
+}
+
+/** Next active wakeup timestamp for a session (`undefined` when paused, globally paused, or unarmed). */
+export function nextWakeupAtOf(summary: WakeupSummaryRow | undefined, globalPaused: boolean): number | undefined {
+	return summary !== undefined && !globalPaused && summary.activeCount > 0 && summary.nextRunAt > 0
+		? summary.nextRunAt
+		: undefined;
 }
 
 /**

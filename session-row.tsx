@@ -19,7 +19,6 @@ import {
 import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { markOf, reasonOf, TimeAgo, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
-import type { WakeupSummaryRow } from "janbam-schedule/contract";
 import { type CSSProperties, memo, useMemo } from "react";
 import { askAfterMenu } from "./asking.ts";
 import { giveBack, settle, snooze } from "./filing.ts";
@@ -32,9 +31,11 @@ import { endOf, wakeLabel } from "./presets.ts";
 import { hue, initials } from "./project-badge.ts";
 import { PullLinks } from "./pull-links.tsx";
 import { railRowOf } from "./rail-rows.ts";
+import type { WakeupSummaryRow } from "./schedule-contract.ts";
 import styles from "./session-row.module.css";
 import { language } from "./snooze-choices.ts";
 import { SnoozeMenu } from "./snooze-menu.tsx";
+import { nextWakeupAtOf } from "./use-wakeups.ts";
 import { WakeupBadge } from "./wakeup-badge.tsx";
 
 type Row = SelectionRow<WorkspaceId>;
@@ -78,10 +79,7 @@ export const SessionRow = memo(function SessionRow({
 	const action = useAction();
 	const run = (work: (ctx: Context) => Promise<void>) => void action.run(work);
 	const session = sessionOf(row.row);
-	const nextWakeupAt =
-		wakeup !== undefined && !wakeupsPaused && wakeup.activeCount > 0 && wakeup.nextRunAt > 0
-			? wakeup.nextRunAt
-			: undefined;
+	const nextWakeupAt = nextWakeupAtOf(wakeup, wakeupsPaused);
 	return (
 		<SideNavigation.Item>
 			<div className={styles.row} data-threads-row={row.row}>

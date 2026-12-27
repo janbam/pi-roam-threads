@@ -372,4 +372,15 @@
 		visibility: visible;
 		z-index: 1;
 	}
+
+	/* Larger invisible touch hit target on tablets/phones without changing Line 2's visual height. */
+	.wakeup {
+		margin-inline-end: 0.25rem;
+	}
+
+	.wakeup::after {
+		content: "";
+		position: absolute;
+		inset: -0.45rem -0.35rem;
+	}
 }

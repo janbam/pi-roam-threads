@@ -20,7 +20,7 @@ import { messages } from "./messages.ts";
 import { endOf, fieldValue, presetsAt, type Time } from "./presets.ts";
 import { type Branch, type Choice, useSnoozeChoices } from "./snooze-choices.ts";
 import styles from "./snooze-sheet.module.css";
-import { useWakeups } from "./use-wakeups.ts";
+import { nextWakeupAtOf, useWakeups } from "./use-wakeups.ts";
 
 export function SnoozeSheet() {
 	const asking = useAsking();
@@ -36,10 +36,7 @@ function Sheet({ asking }: { readonly asking: Asking }) {
 	const action = useAction(marks);
 	const wakeups = useWakeups();
 	const summary = wakeups.bySession.get(sessionOf(asking.session));
-	const nextWakeupAt =
-		summary !== undefined && !wakeups.globalPaused && summary.activeCount > 0 && summary.nextRunAt > 0
-			? summary.nextRunAt
-			: undefined;
+	const nextWakeupAt = nextWakeupAtOf(summary, wakeups.globalPaused);
 	const choose = async (time: Time, close: () => void) => {
 		if (marks === undefined) return;
 		const until = endOf(time, Date.now());

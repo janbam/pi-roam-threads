@@ -4,10 +4,10 @@
 import { Button } from "@earendil-works/elanor-react";
 import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, Popover, useAction, useHeld, useMessages, usePopup } from "@earendil-works/pi-roam/v1/web";
-import { type ScheduleItem, SessionSchedules, type WakeupSummaryRow } from "janbam-schedule/contract";
 import { useEffect, useState } from "react";
 import { AlarmIcon } from "./icons.tsx";
 import { messages } from "./messages.ts";
+import { type ScheduleItem, SessionSchedules, type WakeupSummaryRow } from "./schedule-contract.ts";
 import styles from "./session-row.module.css";
 import { formatCompactWakeup, wakeupTickMs } from "./use-wakeups.ts";
 
@@ -20,13 +20,19 @@ function useBadgeNow(targetMs: number, active: boolean): number {
 		if (!active || targetMs <= 0) return;
 		let cancelled = false;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+
+		const initialNow = Date.now();
+		setNow(initialNow);
+		if (initialNow >= targetMs) return;
+
 		const tick = () => {
 			if (cancelled) return;
 			const current = Date.now();
 			setNow(current);
+			if (current >= targetMs) return;
 			timer = setTimeout(tick, wakeupTickMs(targetMs, current));
 		};
-		timer = setTimeout(tick, wakeupTickMs(targetMs, Date.now()));
+		timer = setTimeout(tick, wakeupTickMs(targetMs, initialNow));
 		return () => {
 			cancelled = true;
 			if (timer !== undefined) clearTimeout(timer);
@@ -35,7 +41,10 @@ function useBadgeNow(targetMs: number, active: boolean): number {
 	return now;
 }
 
-/** Compact Line-2 wakeup countdown chip and on-demand quick-actions popover for one session. */
+/**
+ * Zero-hook gate for unarmed rows: returns `null` before mounting `usePopup` / `useBadgeNow`,
+ * so cancelling a wakeup from inside the popover unmounts popup state cleanly and unarmed rows allocate zero hooks.
+ */
 export function WakeupBadge({
 	session,
 	summary,
@@ -45,13 +54,24 @@ export function WakeupBadge({
 	readonly summary: WakeupSummaryRow | undefined;
 	readonly globalPaused: boolean;
 }) {
+	if (summary === undefined || (summary.activeCount === 0 && summary.pausedCount === 0)) return null;
+	return <ArmedWakeupBadge globalPaused={globalPaused} session={session} summary={summary} />;
+}
+
+/** Mounted only for sessions with at least one active or paused wakeup. */
+function ArmedWakeupBadge({
+	session,
+	summary,
+	globalPaused,
+}: {
+	readonly session: SessionId;
+	readonly summary: WakeupSummaryRow;
+	readonly globalPaused: boolean;
+}) {
 	const { t } = useMessages(messages);
 	const popup = usePopup();
-	const hasAny = summary !== undefined && (summary.activeCount > 0 || summary.pausedCount > 0);
-	const isActive = hasAny && !globalPaused && summary.activeCount > 0 && summary.nextRunAt > 0;
-	const now = useBadgeNow(summary?.nextRunAt ?? 0, isActive);
-
-	if (!hasAny) return null;
+	const isActive = !globalPaused && summary.activeCount > 0 && summary.nextRunAt > 0;
+	const now = useBadgeNow(summary.nextRunAt, isActive);
 
 	const countdown = isActive ? formatCompactWakeup(summary.nextRunAt, now, t("wakeupDue")) : t("wakeupPausedShort");
 	const extra = isActive && summary.activeCount > 1 ? ` +${summary.activeCount - 1}` : "";
@@ -91,7 +111,7 @@ export function WakeupBadge({
 						className={styles.wakeups}
 						data-threads-wakeup-popup=""
 					>
-						{popup.open ? <WakeupDetails session={session} /> : null}
+						{popup.open ? <WakeupDetails now={now} session={session} /> : null}
 					</Popover.Popup>
 				</Popover.Positioner>
 			</Popover.Portal>
@@ -100,14 +120,14 @@ export function WakeupBadge({
 }
 
 /** Mounted only while the popover is open so per-session schedule rows are held on demand. */
-function WakeupDetails({ session }: { readonly session: SessionId }) {
+function WakeupDetails({ session, now }: { readonly session: SessionId; readonly now: number }) {
 	const { t } = useMessages(messages);
 	const hold = useHeld(SessionSchedules, { session }, DETAIL_READ);
 	const held = hold.kind === "ready" ? hold.held : undefined;
 	const manage = held?.can.manage;
 	const action = useAction(held);
 
-	if (hold.kind === "loading") return null;
+	if (hold.kind === "loading") return <span className={styles.wakeupSpec}>{t("wakeupLoading")}</span>;
 	if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
 	if (held === undefined) return null;
 
@@ -119,7 +139,6 @@ function WakeupDetails({ session }: { readonly session: SessionId }) {
 			return a.createdAt - b.createdAt;
 		});
 
-	const now = Date.now();
 	return (
 		<div className={styles.wakeupList}>
 			{held.data.globalPause.paused ? <div className={styles.wakeupBanner}>{t("wakeupGlobalPaused")}</div> : null}
