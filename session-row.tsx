@@ -19,6 +19,7 @@ import {
 import { type RailModel, RailRowView } from "@earendil-works/pi-roam/v1/web/coding";
 import { useMachines } from "@earendil-works/pi-roam/v1/web/environments";
 import { markOf, reasonOf, TimeAgo, useConversationLocation } from "@earendil-works/pi-roam/v1/web/sessions";
+import type { WakeupSummaryRow } from "janbam-schedule/contract";
 import { type CSSProperties, memo, useMemo } from "react";
 import { askAfterMenu } from "./asking.ts";
 import { giveBack, settle, snooze } from "./filing.ts";
@@ -34,6 +35,7 @@ import { railRowOf } from "./rail-rows.ts";
 import styles from "./session-row.module.css";
 import { language } from "./snooze-choices.ts";
 import { SnoozeMenu } from "./snooze-menu.tsx";
+import { WakeupBadge } from "./wakeup-badge.tsx";
 
 type Row = SelectionRow<WorkspaceId>;
 
@@ -61,16 +63,25 @@ export const SessionRow = memo(function SessionRow({
 	row,
 	group,
 	asks,
+	wakeup,
+	wakeupsPaused = false,
 }: {
 	readonly model: RailModel;
 	readonly machines: Machines;
 	readonly row: Row;
 	readonly group: Group;
 	readonly asks: boolean;
+	readonly wakeup?: WakeupSummaryRow | undefined;
+	readonly wakeupsPaused?: boolean;
 }) {
 	const railRow = useMemo(() => railRowOf(row), [row]);
 	const action = useAction();
 	const run = (work: (ctx: Context) => Promise<void>) => void action.run(work);
+	const session = sessionOf(row.row);
+	const nextWakeupAt =
+		wakeup !== undefined && !wakeupsPaused && wakeup.activeCount > 0 && wakeup.nextRunAt > 0
+			? wakeup.nextRunAt
+			: undefined;
 	return (
 		<SideNavigation.Item>
 			<div className={styles.row} data-threads-row={row.row}>
@@ -81,11 +92,12 @@ export const SessionRow = memo(function SessionRow({
 					<Status asks={asks} group={group} row={row} />
 				</span>
 				<span className={styles.quick}>
-					<Quick busy={action.pending} group={group} row={row} run={run} />
+					<Quick busy={action.pending} group={group} nextWakeupAt={nextWakeupAt} row={row} run={run} />
 				</span>
 				<div className={styles.about}>
 					<Place machines={machines} model={model} row={row} />
-					<PullLinks session={sessionOf(row.row)} />
+					<WakeupBadge globalPaused={wakeupsPaused} session={session} summary={wakeup} />
+					<PullLinks session={session} />
 				</div>
 			</div>
 			<ErrorLine text={action.error} />
@@ -140,11 +152,12 @@ type QuickProps = {
 	readonly row: Row;
 	readonly group: Group;
 	readonly busy: boolean;
+	readonly nextWakeupAt?: number | undefined;
 	readonly run: (work: (ctx: Context) => Promise<void>) => void;
 };
 
 /** The buttons under a pointer: Snooze and Settle, or the way back from either. Settle waits for a run to end. */
-function Quick({ row, group, busy, run }: QuickProps) {
+function Quick({ row, group, busy, nextWakeupAt, run }: QuickProps) {
 	const { t } = useMessages(messages);
 	const session = row.row;
 	const failed = row.attention === "failed";
@@ -169,6 +182,7 @@ function Quick({ row, group, busy, run }: QuickProps) {
 				className={styles.button}
 				custom={() => askAfterMenu({ session, name: row.name, failed, custom: true })}
 				name={row.name}
+				nextWakeupAt={nextWakeupAt}
 			/>
 			{row.attention === "working" ? null : (
 				<Button

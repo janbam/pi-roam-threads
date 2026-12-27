@@ -49,3 +49,11 @@ export const ClockIcon = icon(
 		<path d="M12 7v5l3 2" />
 	</>,
 );
+
+export const AlarmIcon = icon(
+	<>
+		<circle cx="12" cy="13" r="7.5" />
+		<path d="M12 9.5V13l2.5 1.5" />
+		<path d="M5 4.5 2.5 7M19 4.5 21.5 7" />
+	</>,
+);

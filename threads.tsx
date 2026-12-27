@@ -9,6 +9,7 @@ import {
 	MyMarks,
 	nullable,
 	type SelectionRow,
+	sessionOf,
 	type WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -46,6 +47,7 @@ import { type Machines, SessionRow, useMachineNames } from "./session-row.tsx";
 import styles from "./threads.module.css";
 import { useNow } from "./use-now.ts";
 import { useWaiting } from "./use-waiting.ts";
+import { useWakeupReturns, useWakeups, type Wakeups } from "./use-wakeups.ts";
 import { WaitOver } from "./wait-over.tsx";
 import { threadsWeb } from "./web-plugin.ts";
 
@@ -85,14 +87,16 @@ export function Threads({ model }: { readonly model: RailModel }) {
 	const settled = useSelection(SettledSessions, options);
 	const archived = useArchived(root, SCREEN);
 	const waiting = useWaiting();
+	const wakeups = useWakeups();
 	const lists = [unfiled, returned, revived, pinned, working, snoozed];
 	const rows = lists.flatMap(rowsOf);
 	const now = useNow(nextWake(rowsOf(snoozed), Date.now()));
 	useReturns(rowsOf(snoozed), waiting, now);
+	useWakeupReturns(rowsOf(snoozed), wakeups);
 	const groups = grouped(rows, waiting, now);
 	if (unfiled.kind === "unavailable") return <NotAvailable />;
 	const failed = lists.find((list) => list.kind === "failed");
-	const shared = { model, now, waiting, machines };
+	const shared = { model, now, waiting, machines, wakeups };
 	const moreInbox = moreOf(unfiled, returned, revived);
 	const settledRows = grouped(rowsOf(settled), waiting, now).settled;
 	const archivedRows = rowsOf(archived).filter((row) => row.kind === SessionWorkspace.name);
@@ -237,16 +241,28 @@ type RowsProps = {
 	readonly now: number;
 	readonly waiting: Waiting;
 	readonly machines: Machines;
+	readonly wakeups: Wakeups;
 };
 
-function Rows({ rows, now, waiting, ...shared }: RowsProps & { readonly rows: readonly Row[] }) {
+function Rows({ rows, now, waiting, wakeups, ...shared }: RowsProps & { readonly rows: readonly Row[] }) {
 	return (
 		<SideNavigation.Root>
 			<SideNavigation.List className={styles.list}>
 				{rows.map((row) => {
 					const asked = waiting.get(row.row);
 					const group = groupOf(row, asked, now);
-					return <SessionRow {...shared} asks={asked !== undefined} group={group} key={row.row} row={row} />;
+					const wakeup = wakeups.bySession.get(sessionOf(row.row));
+					return (
+						<SessionRow
+							{...shared}
+							asks={asked !== undefined}
+							group={group}
+							key={row.row}
+							row={row}
+							wakeup={wakeup}
+							wakeupsPaused={wakeups.globalPaused}
+						/>
+					);
 				})}
 			</SideNavigation.List>
 		</SideNavigation.Root>
